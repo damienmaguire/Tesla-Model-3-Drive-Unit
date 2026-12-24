@@ -1,0 +1,20 @@
+PARSED OK M3DU_OilPump.ldf
+baud 19200 proto 2.1 lang 1.3
+master DI_LIN_Master 0.01 0.0001 slaves ['OilPump']
+frame PumpCmd 0xa DI_LIN_Master 8 signals 8 covers_bits 64 of 64 exact
+frame PumpStatus 0x2a OilPump 8 signals 11 covers_bits 64 of 64 exact
+frame PumpTelemetry1 0x30 OilPump 8 signals 12 covers_bits 64 of 64 exact
+frame PumpTelemetry2 0x31 OilPump 8 signals 8 covers_bits 64 of 64 exact
+frame PumpFaults 0x32 OilPump 8 signals 33 covers_bits 64 of 64 exact
+diag MasterReq 0x3c 8
+diag SlaveResp 0x3d 8
+sched Run_Schedule_B [('PumpCmd', 0.02), ('PumpStatus', 0.02), ('PumpFaults', 0.02), ('PumpTelemetry1', 0.02), ('PumpTelemetry2', 0.02)]
+sched Schedule_A_G1_only [('PumpCmd', 0.02), ('PumpStatus', 0.02), ('PumpFaults', 0.06)]
+sched Diagnostic_Schedule [('MasterRequestEntry', 0.02), ('SlaveResponseEntry', 0.02)]
+signals 72 encodings 9
+decode FlowCmd 150 -> 9.0
+decode OilTempCmd 100 -> 60.0
+decode OilTemp 255 -> not available
+decode PumpSpeed 8191 -> not available
+decode PumpLeadAngle 100 -> 11.25
+warnings: 0

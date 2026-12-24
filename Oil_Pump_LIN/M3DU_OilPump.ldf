@@ -1,0 +1,334 @@
+/* =====================================================================
+ * Tesla Model 3 Drive Unit (M3DU) oil pump - LIN Description File
+ * ---------------------------------------------------------------------
+ * Built from static analysis of Damien's own OEM drive-unit firmware
+ * (C28x DIR/DIF images, reference DIR_32-67-2; newest Arm PMR_73 images).
+ * The same frame IDs, lengths and command layout were found in all 290
+ * C28x DIR/DIF images and all 8 Arm PMR_73 images in the package.
+ *
+ * Evidence labels used in comments:
+ *   [C] confirmed in OEM firmware   [I] inferred
+ *   [H] hypothesis                 [U] undetermined
+ *   [X] from open-source code / public DBC, not from OEM firmware
+ *
+ * Bus: LIN master = drive inverter (DIR, motor-side CPU). Slave = oil pump.
+ * Nothing here describes diagnostic services, NAD or security access.
+ * ===================================================================== */
+
+LIN_description_file;
+LIN_protocol_version = "2.1";   /* [X] "LIN 2.1" is the open-source stack value. OEM uses the enhanced
+                                      checksum on all five application frames [C], which fits LIN 2.x. */
+LIN_language_version = "1.3";   /* Chosen so no slave attributes are needed: LDF 2.0+ requires
+                                      Node_attributes with a configured_NAD, and the pump NAD is unknown [U].
+                                      Placeholder NAD deliberately not invented.
+                                      An empty Node_attributes block is included for the same reason. */
+LIN_speed = 19.2 kbps;          /* [C] 19200 8N1 in the DIR LIN config block (0xB7C60, LSPCLK 50 MHz) */
+
+Nodes {
+  /* [I] Master time base 10 ms = LIN schedule-walker period, inferred from the Arm task
+     framework (not read from a timer register). Jitter 0.1 ms is a placeholder;
+     the real jitter is [U]. Neither value changes the frames or signals. */
+  Master: DI_LIN_Master, 10 ms, 0.1 ms;
+  Slaves: OilPump;
+}
+
+Signals {
+  /* ---------------- Command frame 0x0A (master -> pump) ---------------- */
+  /* [C] data[0] = temperature + 40 degC, 0xFF = not available (sent on the invalid-source branch).
+     Which temperature is chosen is [U] (arbitrated from several sources). */
+  OilTempCmd:        8, 254, DI_LIN_Master, OilPump;
+  /* [C] data[1] = flow command, 0.06 LPM/bit (byte = per-unit x 500, 1.0 pu = 30 LPM).
+     OEM command chain: floor 0.9 LPM (15), prime 3.0 LPM (50), ceiling 9.0 LPM (150). */
+  FlowCmd:           8,   0, DI_LIN_Master, OilPump;
+  /* [C] data[2..7] = 0 */
+  CmdReserved_B2:    8,   0, DI_LIN_Master, OilPump;
+  CmdReserved_B3:    8,   0, DI_LIN_Master, OilPump;
+  CmdReserved_B4:    8,   0, DI_LIN_Master, OilPump;
+  CmdReserved_B5:    8,   0, DI_LIN_Master, OilPump;
+  CmdReserved_B6:    8,   0, DI_LIN_Master, OilPump;
+  CmdReserved_B7:    8,   0, DI_LIN_Master, OilPump;
+
+  /* ---------------- Status frame 0x2A (pump -> master) ---------------- */
+  PumpState:         3,   0, OilPump, DI_LIN_Master; /* [C] d0 bits 0-2; 7 = SNA. Names [X] public DBC: 0 standby, 1 enable, 2 cold startup, 6 faulted */
+  PumpStatusBit3:    1,   0, OilPump, DI_LIN_Master; /* [C] d0 bit 3, one of the triggers of the OEM pump-fault event. Meaning [U] */
+  PumpTempQF:        1,   0, OilPump, DI_LIN_Master; /* [C] d0 bit 4 copied, passed to CAN 0x395 byte0 bit3; "fluid temp QF" name is [X]; no other reader found */
+  PumpStatus_d0_Hi:  3,   0, OilPump, DI_LIN_Master; /* [C] d0 bits 5-7 not read by OEM parser */
+  FlowActual:        8, 255, OilPump, DI_LIN_Master; /* [C] d1 x 0.002 pu; 0.06 LPM/bit [I] (1 pu = 30 LPM); 0xFF = SNA */
+  PressEst:          8, 255, OilPump, DI_LIN_Master; /* [C] d2 scaling x0.005714 pu/bit, passed to CAN 0x395 byte 5; 2 kPa/bit and "pressure" name [X]; 0xFF = SNA */
+  OilTemp:           8, 255, OilPump, DI_LIN_Master; /* [C] d3, degC = d3 - 40, passed to CAN 0x395 byte 3 (fluid temp); 0xFF = SNA */
+  Pump_2A_B4:        8, 255, OilPump, DI_LIN_Master; /* [C] d4 x 0.004 pu/bit, stored; meaning [U]; 0xFF = SNA */
+  PumpTemp2:         8, 255, OilPump, DI_LIN_Master; /* [C] d5, degC = d5 - 40, forwarded to CAN 0x3D5; which temperature [U]; 0xFF = SNA */
+  Press_2A_B6:       8, 255, OilPump, DI_LIN_Master; /* [C] d6 same scaling as d2, used in OEM pressure-model check; "pressure" [I]; 0xFF = SNA */
+  Press_2A_B7:       8, 255, OilPump, DI_LIN_Master; /* [C] d7 same scaling as d2, used in OEM pressure-model check; "pressure" [I]; 0xFF = SNA */
+
+  /* ---------------- Telemetry frame 0x30 (pump -> master) ---------------- */
+  PumpSupplyVoltage: 8, 255, OilPump, DI_LIN_Master; /* [C] d0 x0.1 V/bit (value); "supply voltage" [I]; 0xFF = SNA */
+  PumpPhaseCurrent:  8, 255, OilPump, DI_LIN_Master; /* [C] d1 passed unchanged to CAN 0x395 byte 4; 0.1 A/bit and name [X] */
+  Pump_30_B2:        8,   0, OilPump, DI_LIN_Master; /* [C] d2 not read by OEM */
+  Pump_30_B3:        8,   0, OilPump, DI_LIN_Master; /* [C] d3 x0.004 pu, stored, no reader found; meaning [U] */
+  PumpSpeed:        13,   0, OilPump, DI_LIN_Master; /* [C] d4 | d5<<8, masked 0x1FFF, 1 rpm/bit; 0x1FFF = SNA */
+  Pump_30_B5_Hi:     3,   0, OilPump, DI_LIN_Master; /* [C] d5 bits 5-7 masked off by OEM; meaning [U] */
+  Pump_30_B6:        8,   0, OilPump, DI_LIN_Master; /* [C] d6 x1/254 pu, stored, no reader found; meaning [U] */
+  Pump_30_B7_Flag0:  1,   0, OilPump, DI_LIN_Master; /* [C] d7 bits 0-3 copied to RAM flags, no reader found; meaning [U] */
+  Pump_30_B7_Flag1:  1,   0, OilPump, DI_LIN_Master;
+  Pump_30_B7_Flag2:  1,   0, OilPump, DI_LIN_Master;
+  Pump_30_B7_Flag3:  1,   0, OilPump, DI_LIN_Master;
+  Pump_30_B7_Hi:     4,   0, OilPump, DI_LIN_Master; /* [C] d7 bits 4-7 not read by OEM */
+
+  /* ---------------- Telemetry frame 0x31 (pump -> master) ---------------- */
+  PumpPhaseVoltage:  8, 255, OilPump, DI_LIN_Master; /* [C] d0 passed unchanged to CAN 0x7D5 mux 46 byte 2; 0.1 V/bit and name [X] */
+  Pump_31_B1:        8, 255, OilPump, DI_LIN_Master; /* [C] d1 x1/150 pu, forwarded raw to CAN 0x3D5 byte 6; meaning [U] */
+  PumpLeadAngle:     8, 255, OilPump, DI_LIN_Master; /* [C] d2 x0.004 pu, packed to CAN 0x395 lead-angle nibble => ~0.1125 deg/bit; name [X] */
+  PumpTemp_31_B3:    8, 255, OilPump, DI_LIN_Master; /* [C] d3 degC = d3 - 40, to CAN 0x3D5 byte 0; which temperature [U] */
+  PumpTemp_31_B4:    8, 255, OilPump, DI_LIN_Master; /* [C] d4 degC = d4 - 40, to CAN 0x3D5 byte 1; which temperature [U] */
+  PumpTemp_31_B5:    8, 255, OilPump, DI_LIN_Master; /* [C] d5 degC = d5 - 40, to CAN 0x3D5 byte 2; which temperature [U] */
+  PumpTemp_31_B6:    8, 255, OilPump, DI_LIN_Master; /* [C] d6 degC = d6 - 40, to CAN 0x3D5 byte 4; which temperature [U] */
+  Pump_31_B7:        8, 255, OilPump, DI_LIN_Master; /* [C] d7 x1/3000 pu, forwarded to CAN 0x3D5 byte 7; meaning [U] */
+  /* All 0x31 bytes: 0xFF = SNA [C]. 0x31 has no timeout supervision in the OEM [C]. */
+
+  /* ---------------- Status/fault frame 0x32 (pump -> master) ---------------- */
+  /* [C] 28 flag bits in d0..d3 bit 3, each copied to its own OEM alert slot 1-28 and logged
+     (event 0x99). No names exist in the firmware; meanings [U]. No SNA test on 0x32 [C].
+     Slot = 8*byte + bit + 1. */
+  Pump32_Slot01: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot02: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot03: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot04: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot05: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot06: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot07: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot08: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot09: 1, 0, OilPump, DI_LIN_Master;  /* also logged in pump-monitor event 0x95 [C] */
+  Pump32_Slot10: 1, 0, OilPump, DI_LIN_Master;  /* also logged in pump-monitor event 0x95 [C] */
+  Pump32_Slot11: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot12: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot13: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot14: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot15: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot16: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot17: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot18: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot19: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot20: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot21: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot22: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot23: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot24: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot25: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot26: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot27: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_Slot28: 1, 0, OilPump, DI_LIN_Master;
+  Pump32_B3_Hi:  4, 0, OilPump, DI_LIN_Master;  /* [C] d3 bits 4-7 not read by OEM */
+  Pump32_B4:     8, 0, OilPump, DI_LIN_Master;  /* [C] d4-d7 not read by OEM */
+  Pump32_B5:     8, 0, OilPump, DI_LIN_Master;
+  Pump32_B6:     8, 0, OilPump, DI_LIN_Master;
+  Pump32_B7:     8, 0, OilPump, DI_LIN_Master;
+}
+
+Diagnostic_signals {
+  /* Standard LIN diagnostic frames [C] present. Payload layout not decoded (out of scope),
+     so they are shown as eight raw bytes. NAD of the pump [U]. */
+  MasterReqB0: 8, 0; MasterReqB1: 8, 0; MasterReqB2: 8, 0; MasterReqB3: 8, 0;
+  MasterReqB4: 8, 0; MasterReqB5: 8, 0; MasterReqB6: 8, 0; MasterReqB7: 8, 0;
+  SlaveRespB0: 8, 0; SlaveRespB1: 8, 0; SlaveRespB2: 8, 0; SlaveRespB3: 8, 0;
+  SlaveRespB4: 8, 0; SlaveRespB5: 8, 0; SlaveRespB6: 8, 0; SlaveRespB7: 8, 0;
+}
+
+Frames {
+  /* ID 0x0A, PID 0xCA, master publishes, 8 bytes [C].
+     Conflict: the open-source M3_DU stack sends this frame with length 2 [X]. OEM length is 8 [C]. */
+  PumpCmd: 0x0A, DI_LIN_Master, 8 {
+    OilTempCmd,     0;
+    FlowCmd,        8;
+    CmdReserved_B2, 16;
+    CmdReserved_B3, 24;
+    CmdReserved_B4, 32;
+    CmdReserved_B5, 40;
+    CmdReserved_B6, 48;
+    CmdReserved_B7, 56;
+  }
+
+  /* ID 0x2A, PID 0x6A, pump publishes, 8 bytes [C] */
+  PumpStatus: 0x2A, OilPump, 8 {
+    PumpState,        0;
+    PumpStatusBit3,   3;
+    PumpTempQF,       4;
+    PumpStatus_d0_Hi, 5;
+    FlowActual,       8;
+    PressEst,        16;
+    OilTemp,         24;
+    Pump_2A_B4,      32;
+    PumpTemp2,       40;
+    Press_2A_B6,     48;
+    Press_2A_B7,     56;
+  }
+
+  /* ID 0x30, PID 0xF0, pump publishes, 8 bytes [C] */
+  PumpTelemetry1: 0x30, OilPump, 8 {
+    PumpSupplyVoltage,  0;
+    PumpPhaseCurrent,   8;
+    Pump_30_B2,        16;
+    Pump_30_B3,        24;
+    PumpSpeed,         32;
+    Pump_30_B5_Hi,     45;
+    Pump_30_B6,        48;
+    Pump_30_B7_Flag0,  56;
+    Pump_30_B7_Flag1,  57;
+    Pump_30_B7_Flag2,  58;
+    Pump_30_B7_Flag3,  59;
+    Pump_30_B7_Hi,     60;
+  }
+
+  /* ID 0x31, PID 0xB1, pump publishes, 8 bytes [C] */
+  PumpTelemetry2: 0x31, OilPump, 8 {
+    PumpPhaseVoltage,  0;
+    Pump_31_B1,        8;
+    PumpLeadAngle,    16;
+    PumpTemp_31_B3,   24;
+    PumpTemp_31_B4,   32;
+    PumpTemp_31_B5,   40;
+    PumpTemp_31_B6,   48;
+    Pump_31_B7,       56;
+  }
+
+  /* ID 0x32, PID 0x32, pump publishes, 8 bytes [C] */
+  PumpFaults: 0x32, OilPump, 8 {
+    Pump32_Slot01,  0;
+    Pump32_Slot02,  1;
+    Pump32_Slot03,  2;
+    Pump32_Slot04,  3;
+    Pump32_Slot05,  4;
+    Pump32_Slot06,  5;
+    Pump32_Slot07,  6;
+    Pump32_Slot08,  7;
+    Pump32_Slot09,  8;
+    Pump32_Slot10,  9;
+    Pump32_Slot11, 10;
+    Pump32_Slot12, 11;
+    Pump32_Slot13, 12;
+    Pump32_Slot14, 13;
+    Pump32_Slot15, 14;
+    Pump32_Slot16, 15;
+    Pump32_Slot17, 16;
+    Pump32_Slot18, 17;
+    Pump32_Slot19, 18;
+    Pump32_Slot20, 19;
+    Pump32_Slot21, 20;
+    Pump32_Slot22, 21;
+    Pump32_Slot23, 22;
+    Pump32_Slot24, 23;
+    Pump32_Slot25, 24;
+    Pump32_Slot26, 25;
+    Pump32_Slot27, 26;
+    Pump32_Slot28, 27;
+    Pump32_B3_Hi,  28;
+    Pump32_B4,     32;
+    Pump32_B5,     40;
+    Pump32_B6,     48;
+    Pump32_B7,     56;
+  }
+}
+
+Diagnostic_frames {
+  MasterReq: 0x3C {   /* PID 0x3C [C] */
+    MasterReqB0, 0; MasterReqB1, 8; MasterReqB2, 16; MasterReqB3, 24;
+    MasterReqB4, 32; MasterReqB5, 40; MasterReqB6, 48; MasterReqB7, 56;
+  }
+  SlaveResp: 0x3D {   /* PID 0x7D [C] */
+    SlaveRespB0, 0; SlaveRespB1, 8; SlaveRespB2, 16; SlaveRespB3, 24;
+    SlaveRespB4, 32; SlaveRespB5, 40; SlaveRespB6, 48; SlaveRespB7, 56;
+  }
+}
+
+/* Node_attributes: intentionally empty. The pump NAD, slave protocol version,
+   product ID and configurable-frame IDs are not known from the firmware [U]. */
+Node_attributes {
+}
+
+
+Signal_encoding_types {
+  Enc_Temp40 {                       /* degC = raw - 40; 0xFF = SNA */
+    physical_value, 0, 254, 1, -40, "degC";
+    logical_value, 255, "not available";
+  }
+  Enc_Flow {                         /* LPM = raw x 0.06 */
+    physical_value, 0, 255, 0.06, 0, "LPM";
+  }
+  Enc_FlowSNA {                      /* LPM = raw x 0.06 [I]; 0xFF = SNA */
+    physical_value, 0, 254, 0.06, 0, "LPM";
+    logical_value, 255, "not available";
+  }
+  Enc_Volt01 {                       /* V = raw x 0.1 */
+    physical_value, 0, 254, 0.1, 0, "V";
+    logical_value, 255, "not available";
+  }
+  Enc_Curr01 {                       /* A = raw x 0.1 [X] */
+    physical_value, 0, 254, 0.1, 0, "A";
+    logical_value, 255, "not available";
+  }
+  Enc_Press2kPa {                    /* kPa = raw x 2 [X] */
+    physical_value, 0, 254, 2, 0, "kPa";
+    logical_value, 255, "not available";
+  }
+  Enc_LeadAngle {                    /* deg = raw x 0.1125 [I from CAN packing] */
+    physical_value, 0, 254, 0.1125, 0, "deg";
+    logical_value, 255, "not available";
+  }
+  Enc_Rpm {                          /* rpm = raw; 0x1FFF = SNA */
+    physical_value, 0, 8190, 1, 0, "rpm";
+    logical_value, 8191, "not available";
+  }
+  Enc_PumpState {
+    logical_value, 0, "standby (name [X])";
+    logical_value, 1, "enable (name [X])";
+    logical_value, 2, "cold startup (name [X])";
+    logical_value, 6, "faulted (name [X])";
+    logical_value, 7, "not available";
+  }
+}
+
+Signal_representation {
+  Enc_Temp40:      OilTempCmd, OilTemp, PumpTemp2, PumpTemp_31_B3, PumpTemp_31_B4, PumpTemp_31_B5, PumpTemp_31_B6;
+  Enc_Flow:        FlowCmd;
+  Enc_FlowSNA:     FlowActual;
+  Enc_Volt01:      PumpSupplyVoltage, PumpPhaseVoltage;
+  Enc_Curr01:      PumpPhaseCurrent;
+  Enc_Press2kPa:   PressEst, Press_2A_B6, Press_2A_B7;
+  Enc_LeadAngle:   PumpLeadAngle;
+  Enc_Rpm:         PumpSpeed;
+  Enc_PumpState:   PumpState;
+}
+
+Schedule_tables {
+  /* All slot lengths below are in walker ticks [C]. The tick length is NOT confirmed:
+     10 ms per tick is [I] (Arm task-framework inference), so every "delay" in ms is [I].
+     An earlier estimate of ~2-3 ms per tick was withdrawn. */
+
+  /* Run schedule B, default after init [C]: 5 slots x 2 ticks = 10 ticks (~100 ms [I]).
+     Present in every image. */
+  Run_Schedule_B {
+    PumpCmd        delay 20 ms;   /* 2 ticks */
+    PumpStatus     delay 20 ms;   /* 2 ticks */
+    PumpFaults     delay 20 ms;   /* 2 ticks */
+    PumpTelemetry1 delay 20 ms;   /* 2 ticks */
+    PumpTelemetry2 delay 20 ms;   /* 2 ticks */
+  }
+
+  /* Schedule A, 3 slots: 2/2/6 ticks [C]. Only in older M3/MY VDC C28x builds (G1);
+     absent in the "Unit" family and Arm PMR_73 [C]. Its role (startup) is [H]. */
+  Schedule_A_G1_only {
+    PumpCmd    delay 20 ms;   /* 2 ticks */
+    PumpStatus delay 20 ms;   /* 2 ticks */
+    PumpFaults delay 60 ms;   /* 6 ticks */
+  }
+
+  /* Diagnostic schedule, 2 slots x 2 ticks [C]; selected while a diagnostic request is pending [C Arm]. */
+  Diagnostic_Schedule {
+    MasterReq delay 20 ms;   /* 2 ticks */
+    SlaveResp delay 20 ms;   /* 2 ticks */
+  }
+
+  /* Null/silent schedule: empty slot list in firmware [C]; selected on an edge of an external
+     enable flag, "LIN off" is [I]. NOT written as a table here: an empty schedule table is not
+     accepted by the LDF grammar used by ldfparser (it expects at least one entry). */
+}
